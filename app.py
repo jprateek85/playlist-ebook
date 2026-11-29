@@ -56,6 +56,17 @@ def list_links(urls: tuple, name: str, browser: str) -> tuple[str, list]:
     return title or name or "My links", vids
 
 
+MEDIA = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
+
+
+def list_folder(folder: str) -> list:
+    root = Path(folder.strip().strip('"'))
+    if not root.is_dir():
+        raise ValueError(f"Not a folder: {root}")
+    files = sorted(p for p in root.rglob("*") if p.suffix.lower() in MEDIA)
+    return [{"id": p.stem, "title": p.stem, "path": str(p)} for p in files]
+
+
 @st.cache_resource(show_spinner="Loading Whisper model (first run downloads it)...")
 def load_model(size: str) -> WhisperModel:
     return WhisperModel(size, device="cpu", compute_type="int8")
@@ -70,11 +81,15 @@ def transcribe(vid: dict, model: WhisperModel, dest: Path, on=lambda frac, stage
             on(0.1 * d.get("downloaded_bytes", 0) / total, "Downloading audio")
 
     with tempfile.TemporaryDirectory() as tmp:
-        opts = ydl_opts(browser, format="bestaudio/best", outtmpl=f"{tmp}/a.%(ext)s",
-                        noprogress=True, progress_hooks=[hook])
-        with yt_dlp.YoutubeDL(opts) as y:
-            y.download([vid.get("url") or f"https://www.youtube.com/watch?v={vid['id']}"])
-        segs, info = model.transcribe(str(next(Path(tmp).iterdir())), vad_filter=True)
+        if vid.get("path"):  # local file: no download needed
+            src = vid["path"]
+        else:
+            opts = ydl_opts(browser, format="bestaudio/best", outtmpl=f"{tmp}/a.%(ext)s",
+                            noprogress=True, progress_hooks=[hook])
+            with yt_dlp.YoutubeDL(opts) as y:
+                y.download([vid.get("url") or f"https://www.youtube.com/watch?v={vid['id']}"])
+            src = str(next(Path(tmp).iterdir()))
+        segs, info = model.transcribe(src, vad_filter=True)
         texts = []
         for s in segs:  # lazy generator: audio position gives real progress
             texts.append(s.text.strip())
@@ -95,13 +110,20 @@ size = c1.selectbox("Whisper model", ["tiny", "base", "small"], index=1,
 browser = c2.selectbox("Use my browser login (Instagram)", ["None", "Edge", "Chrome", "Firefox"],
                        help="Instagram usually needs you logged in. This lets yt-dlp read your own browser's "
                             "cookies on this PC only. Close the browser first on Windows if it errors.")
+folder_in = st.text_input("Or a folder on this PC with your videos/audio",
+                          help="Example: C:/Users/you/Videos/trading. Subfolders are included. Files are read in place, never changed.")
 urls = tuple(u.strip() for u in links.splitlines() if u.strip())
 
-if st.button("1. List videos", disabled=not urls):
+if st.button("1. List videos", disabled=not (urls or folder_in.strip())):
     try:
-        st.session_state["pl"] = list_links(urls, name, browser)
+        t, vs = list_links(urls, name, browser) if urls else (name or "My links", [])
+        if folder_in.strip():
+            vs = vs + list_folder(folder_in)
+            if not urls:
+                t = Path(folder_in.strip().strip('"')).name or name
+        st.session_state["pl"] = (t, vs)
     except Exception as e:
-        st.error(f"Could not read links: {e}")
+        st.error(f"Could not read links/folder: {e}")
 
 if "pl" in st.session_state:
     title, vids = st.session_state["pl"]

@@ -1,0 +1,21 @@
+[project]
+name = "playlist-ebook"
+version = "0.1.0"
+description = "Add your description here"
+authors = [
+    { name = "jprateek85", email = "218975591+jprateek85@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "av<17",
+    "faster-whisper>=1.2.1",
+    "streamlit>=1.67.0",
+    "yt-dlp>=2026.11.23",
+]
+
+[project.scripts]
+playlist-ebook = "playlist_ebook:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"

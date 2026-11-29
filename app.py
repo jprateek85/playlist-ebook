@@ -1,4 +1,5 @@
 """Playlist -> transcripts -> ebook/playbook draft. Run: uv run streamlit run app.py --server.address 127.0.0.1 --server.headless true"""
+import os
 import re
 import time
 from typing import Any
@@ -10,10 +11,19 @@ import yt_dlp
 from faster_whisper import WhisperModel
 
 OUT = Path(__file__).parent / "output"
-PROMPT = """Turn the attached ebook draft into a structured playbook.
+RULE = "Use only what the transcripts say; mark anything unclear as [unclear] instead of guessing."
+PROMPTS = {
+    "Ebook / playbook": f"""Turn the attached ebook draft into a structured playbook.
 Per chapter: 1) a 3-line summary, 2) key rules/steps as a checklist, 3) examples, 4) mistakes to avoid.
-Then add: an executive summary, a glossary, and a one-page cheat sheet.
-Use only what the transcripts say; mark anything unclear as [unclear] instead of guessing."""
+Then add: an executive summary, a glossary, and a one-page cheat sheet. {RULE}""",
+    "Social media content": f"""From the attached transcripts, write social posts: 10 short X/Twitter posts, 3 LinkedIn posts,
+and 5 short-video scripts (hook, 3 points, call to action). Each must trace to a specific video. {RULE}""",
+    "Strategy development": f"""From the attached transcripts, extract every trading strategy and rule: entry, exit, stop, sizing,
+market conditions, claimed results. List contradictions between videos. Flag every claim that needs
+independent backtesting before use. {RULE}""",
+    "Routines": f"""From the attached transcripts, build daily/weekly routines: pre-market checklist, in-session rules,
+post-market review, and a weekly review template. {RULE}""",
+}
 
 
 def slug(s: str) -> str:
@@ -101,19 +111,23 @@ if "pl" in st.session_state:
         status.empty()
 
     done = sorted(folder.glob("*.txt")) if folder.exists() else []
-    st.caption(f"{len(done)} transcripts saved in {folder}")
-
-    if done and st.button("3. Build ebook"):
-        parts = [f"# {title}\n", "## Contents\n"]
+    st.caption(f"{len(done)} transcripts saved in {folder} (never deleted by this app)")
+    if done:
+        if st.button("Open transcripts folder"):
+            os.startfile(folder)  # Windows only
+        st.subheader("Use the transcripts")
+        purpose = st.selectbox("Purpose", list(PROMPTS))
+        NL = chr(10)
+        parts = [f"# {title}" + NL, "## Contents" + NL]
         parts += [f"{i}. {p.stem[4:]}" for i, p in enumerate(done, 1)]
         for i, p in enumerate(done, 1):
-            parts.append(f"\n\n## Chapter {i}: {p.stem[4:]}\n\n{p.read_text(encoding='utf-8')}")
-        (folder / "ebook.md").write_text("\n".join(parts), encoding="utf-8")
-        (folder / "claude_prompt.md").write_text(PROMPT, encoding="utf-8")
-        st.success(f"Saved ebook.md and claude_prompt.md in {folder}")
-
-    if (folder / "ebook.md").exists():
+            parts.append(NL * 2 + f"## Chapter {i}: {p.stem[4:]}" + NL * 2 + p.read_text(encoding="utf-8"))
+        book = NL.join(parts)
+        if st.button("3. Save combined file + prompt"):
+            (folder / "ebook.md").write_text(book, encoding="utf-8")
+            (folder / f"prompt - {slug(purpose)}.md").write_text(PROMPTS[purpose], encoding="utf-8")
+            st.success(f"Saved ebook.md and the prompt in {folder}")
         c1, c2 = st.columns(2)
-        c1.download_button("Download ebook.md", (folder / "ebook.md").read_bytes(), "ebook.md")
-        c2.download_button("Download Claude prompt", PROMPT, "claude_prompt.md")
-        st.info("Final step: give ebook.md and the prompt to Claude to turn the draft into the playbook.")
+        c1.download_button("Download combined transcripts", book, "ebook.md")
+        c2.download_button("Download prompt", PROMPTS[purpose], f"prompt - {slug(purpose)}.md")
+        st.info("Give the combined file and the prompt to Claude. Run it again with another purpose any time.")

@@ -136,7 +136,7 @@ if "pl" in st.session_state:
     if st.button("2. Transcribe playlist"):
         folder.mkdir(parents=True, exist_ok=True)
         model = load_model(size)
-        n, t0 = len(vids), time.time()
+        n, t0, failed = len(vids), time.time(), []
         bar = st.progress(0.0)
         status = st.empty()
         for i, v in enumerate(vids, 1):
@@ -150,12 +150,21 @@ if "pl" in st.session_state:
                 bar.progress(done, text=f"Video {i}/{n} — {stage} {int(frac * 100)}%  ·  overall {int(done * 100)}%")
                 status.caption(f"⏱ {mins} min elapsed · {v.get('title')}")
 
-            show(0.0, "Starting")
-            try:
-                transcribe(v, model, f, show, browser)
-            except Exception as e:
-                st.warning(f"Skipped '{v.get('title')}': {e}")
-        bar.progress(1.0, text="Done — all videos processed")
+            for attempt in (1, 2, 3):  # YouTube 403s are usually temporary
+                show(0.0, "Starting" if attempt == 1 else f"Retry {attempt}/3")
+                try:
+                    transcribe(v, model, f, show, browser)
+                    break
+                except Exception as e:
+                    if attempt == 3:
+                        failed.append(f"{v.get('title')} — {e}")
+                    else:
+                        time.sleep(5 * attempt)
+        bar.progress(1.0, text=f"Done — {n - len(failed)}/{n} videos transcribed")
+        if failed:
+            nl2 = chr(10) * 2
+            st.warning("Failed after 3 tries (click 'Transcribe playlist' again to retry only these):"
+                       + nl2 + nl2.join(failed))
         status.empty()
 
     done = sorted(folder.glob("*.txt")) if folder.exists() else []

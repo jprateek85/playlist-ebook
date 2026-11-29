@@ -1,5 +1,6 @@
 """Playlist -> transcripts -> ebook/playbook draft. Run: uv run streamlit run app.py --server.address 127.0.0.1 --server.headless true"""
 import re
+import time
 from typing import Any
 import tempfile
 from pathlib import Path
@@ -32,14 +33,24 @@ def load_model(size: str) -> WhisperModel:
     return WhisperModel(size, device="cpu", compute_type="int8")
 
 
-def transcribe(vid: dict, model: WhisperModel, dest: Path) -> None:
+def transcribe(vid: dict, model: WhisperModel, dest: Path, on=lambda frac, stage: None) -> None:
+    """on(frac 0..1 for this video, stage text) is called as work progresses."""
     # faster-whisper decodes audio itself (PyAV), so no system ffmpeg is needed.
+    def hook(d: dict) -> None:
+        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+        if total:
+            on(0.1 * d.get("downloaded_bytes", 0) / total, "Downloading audio")
+
     with tempfile.TemporaryDirectory() as tmp:
-        opts: Any = {"format": "bestaudio", "outtmpl": f"{tmp}/a.%(ext)s", "quiet": True}
+        opts: Any = {"format": "bestaudio", "outtmpl": f"{tmp}/a.%(ext)s", "quiet": True,
+                     "noprogress": True, "progress_hooks": [hook]}
         with yt_dlp.YoutubeDL(opts) as y:
             y.download([f"https://www.youtube.com/watch?v={vid['id']}"])
-        segs, _ = model.transcribe(str(next(Path(tmp).iterdir())), vad_filter=True)
-        texts = [s.text.strip() for s in segs]
+        segs, info = model.transcribe(str(next(Path(tmp).iterdir())), vad_filter=True)
+        texts = []
+        for s in segs:  # lazy generator: audio position gives real progress
+            texts.append(s.text.strip())
+            on(0.1 + 0.9 * min(s.end / (info.duration or s.end or 1), 1), "Transcribing")
     paras = [" ".join(texts[i:i + 6]) for i in range(0, len(texts), 6)]
     dest.write_text("\n\n".join(paras), encoding="utf-8")
 
@@ -67,17 +78,27 @@ if "pl" in st.session_state:
     if st.button("2. Transcribe playlist"):
         folder.mkdir(parents=True, exist_ok=True)
         model = load_model(size)
+        n, t0 = len(vids), time.time()
         bar = st.progress(0.0)
+        status = st.empty()
         for i, v in enumerate(vids, 1):
             f = folder / f"{i:03d} {slug(v.get('title') or v['id'])}.txt"
-            bar.progress((i - 1) / len(vids), text=f"{i}/{len(vids)}: {v.get('title')}")
             if f.exists():  # resume: skip finished videos
                 continue
+
+            def show(frac: float, stage: str, i=i, v=v) -> None:
+                done = (i - 1 + frac) / n
+                mins = int((time.time() - t0) // 60)
+                bar.progress(done, text=f"Video {i}/{n} — {stage} {int(frac * 100)}%  ·  overall {int(done * 100)}%")
+                status.caption(f"⏱ {mins} min elapsed · {v.get('title')}")
+
+            show(0.0, "Starting")
             try:
-                transcribe(v, model, f)
+                transcribe(v, model, f, show)
             except Exception as e:
                 st.warning(f"Skipped '{v.get('title')}': {e}")
-        bar.progress(1.0, text="Done")
+        bar.progress(1.0, text="Done — all videos processed")
+        status.empty()
 
     done = sorted(folder.glob("*.txt")) if folder.exists() else []
     st.caption(f"{len(done)} transcripts saved in {folder}")

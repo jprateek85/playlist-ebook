@@ -30,12 +30,30 @@ def slug(s: str) -> str:
     return re.sub(r"[^\w\- ]+", "", s).strip()[:80] or "untitled"
 
 
+def ydl_opts(browser: str, **extra) -> Any:
+    o: dict = {"quiet": True, **extra}
+    if browser != "None":  # opt-in: reuse your own logged-in browser session (needed for most Instagram)
+        o["cookiesfrombrowser"] = (browser.lower(),)
+    return o
+
+
 @st.cache_data(show_spinner=False)
-def list_playlist(url: str) -> tuple[str, list]:
-    with yt_dlp.YoutubeDL({"extract_flat": True, "quiet": True}) as y:  # type: ignore[arg-type]
-        info = y.extract_info(url, download=False) or {}
-    vids = [e for e in info.get("entries", []) if e and e.get("id")]
-    return info.get("title") or "playlist", vids
+def list_links(urls: tuple, name: str, browser: str) -> tuple[str, list]:
+    """Each link may be a playlist/profile (expanded) or a single video/reel (kept as is)."""
+    vids, title = [], ""
+    for u in urls:
+        with yt_dlp.YoutubeDL(ydl_opts(browser, extract_flat=True)) as y:
+            info = y.extract_info(u, download=False) or {}
+        entries = info.get("entries")
+        if entries is None:
+            entries, title = [info], title or ""
+        elif len(urls) == 1:
+            title = info.get("title") or ""
+        for e in entries:
+            if e and e.get("id"):
+                link = e.get("webpage_url") or e.get("url") or u
+                vids.append({"id": e["id"], "title": e.get("title") or f"{e.get('extractor_key', 'video')} {e['id']}", "url": link})
+    return title or name or "My links", vids
 
 
 @st.cache_resource(show_spinner="Loading Whisper model (first run downloads it)...")
@@ -43,7 +61,7 @@ def load_model(size: str) -> WhisperModel:
     return WhisperModel(size, device="cpu", compute_type="int8")
 
 
-def transcribe(vid: dict, model: WhisperModel, dest: Path, on=lambda frac, stage: None) -> None:
+def transcribe(vid: dict, model: WhisperModel, dest: Path, on=lambda frac, stage: None, browser: str = "None") -> None:
     """on(frac 0..1 for this video, stage text) is called as work progresses."""
     # faster-whisper decodes audio itself (PyAV), so no system ffmpeg is needed.
     def hook(d: dict) -> None:
@@ -52,10 +70,10 @@ def transcribe(vid: dict, model: WhisperModel, dest: Path, on=lambda frac, stage
             on(0.1 * d.get("downloaded_bytes", 0) / total, "Downloading audio")
 
     with tempfile.TemporaryDirectory() as tmp:
-        opts: Any = {"format": "bestaudio", "outtmpl": f"{tmp}/a.%(ext)s", "quiet": True,
-                     "noprogress": True, "progress_hooks": [hook]}
+        opts = ydl_opts(browser, format="bestaudio/best", outtmpl=f"{tmp}/a.%(ext)s",
+                        noprogress=True, progress_hooks=[hook])
         with yt_dlp.YoutubeDL(opts) as y:
-            y.download([f"https://www.youtube.com/watch?v={vid['id']}"])
+            y.download([vid.get("url") or f"https://www.youtube.com/watch?v={vid['id']}"])
         segs, info = model.transcribe(str(next(Path(tmp).iterdir())), vad_filter=True)
         texts = []
         for s in segs:  # lazy generator: audio position gives real progress
@@ -67,15 +85,23 @@ def transcribe(vid: dict, model: WhisperModel, dest: Path, on=lambda frac, stage
 
 st.set_page_config(page_title="Playlist → Ebook", layout="centered")
 st.title("Playlist → Ebook / Playbook")
-url = st.text_input("YouTube playlist URL")
-size = st.selectbox("Whisper model", ["tiny", "base", "small"], index=1,
+links = st.text_area("Links, one per line", height=120,
+                     help="YouTube playlist or video, Instagram reel/post/profile. Mix freely. "
+                          "Instagram has no playlists: paste the reel links you want, one per line.")
+name = st.text_input("Collection name (for a list of single links)", "My links")
+c1, c2 = st.columns(2)
+size = c1.selectbox("Whisper model", ["tiny", "base", "small"], index=1,
                     help="Bigger = more accurate, slower. All run locally on CPU.")
+browser = c2.selectbox("Use my browser login (Instagram)", ["None", "Edge", "Chrome", "Firefox"],
+                       help="Instagram usually needs you logged in. This lets yt-dlp read your own browser's "
+                            "cookies on this PC only. Close the browser first on Windows if it errors.")
+urls = tuple(u.strip() for u in links.splitlines() if u.strip())
 
-if st.button("1. List videos", disabled=not url):
+if st.button("1. List videos", disabled=not urls):
     try:
-        st.session_state["pl"] = list_playlist(url)
+        st.session_state["pl"] = list_links(urls, name, browser)
     except Exception as e:
-        st.error(f"Could not read playlist: {e}")
+        st.error(f"Could not read links: {e}")
 
 if "pl" in st.session_state:
     title, vids = st.session_state["pl"]
@@ -104,7 +130,7 @@ if "pl" in st.session_state:
 
             show(0.0, "Starting")
             try:
-                transcribe(v, model, f, show)
+                transcribe(v, model, f, show, browser)
             except Exception as e:
                 st.warning(f"Skipped '{v.get('title')}': {e}")
         bar.progress(1.0, text="Done — all videos processed")

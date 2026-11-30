@@ -42,15 +42,33 @@ if "d00_which_strategy" not in front:
 md = front + "".join("\n\n" + chapter(n) for n in range(1, 13)) + "\n" + (V3 / "back.md").read_text(encoding="utf-8")
 (V3 / "playbook.md").write_text(md, encoding="utf-8")
 
-html = markdown.markdown(md, extensions=["tables", "toc"])
+cover = ('<div class="cover"><h1>The Backtested Playbook</h1><p class="sub">12 tested trading strategies for Nifty options and futures, '
+         'with rules, worked examples, diagrams and practice drills</p><p class="src">Built from the Backtested by Groww series</p></div>'
+         )
+NL = chr(10)
+body = md.replace("# The Backtested Playbook", "**Contents**" + NL * 2 + "[TOC]" + NL, 1)
+html = markdown.markdown(body, extensions=["tables", "toc"], extension_configs={"toc": {"toc_depth": "2"}})
 html = re.sub(r'<img alt="[^"]*" src="diagrams/([^"]+)" ?/?>',
               lambda m: (V3 / "diagrams" / m.group(1)).read_text(encoding="utf-8"), html)
 css = ("body{font-family:Georgia,'Segoe UI',serif;max-width:820px;margin:2rem auto;padding:0 1rem;line-height:1.6;color:#1f2937}"
        "h1,h2,h3{font-family:'Segoe UI',Arial,sans-serif}h2{margin-top:3rem;border-bottom:2px solid #e5e7eb;padding-bottom:.3rem}"
        "table{border-collapse:collapse;margin:1rem 0;font-size:.92rem}td,th{border:1px solid #d1d5db;padding:.35rem .6rem;text-align:left}"
        "th{background:#f3f4f6}svg{max-width:100%;height:auto;display:block;margin:1rem auto}"
-       "@media print{h2{page-break-before:always}}")
+       "@page{size:A4;margin:18mm 16mm}"
+       ".cover{text-align:center;padding:60mm 0 30mm;page-break-after:always}.cover h1{font-size:2.8rem;margin-bottom:.5rem}"
+       ".cover .sub{font-size:1.15rem;color:#374151}.cover .src{color:#6b7280;margin-top:3rem}"
+       ".toc{page-break-after:always}.toc ul{list-style:none;padding-left:1rem}.toc>ul{padding-left:0}"
+       "h2{page-break-before:always}h2.toc-h{page-break-before:auto}"
+       "table,svg,img{page-break-inside:avoid}p,li{orphans:3;widows:3}"
+       "@media print{body{max-width:none;margin:0;padding:0;font-size:11pt}svg{max-height:95mm}}")
 (V3 / "playbook.html").write_text(
     f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>The Backtested Playbook</title>'
-    f"<style>{css}</style></head><body>{html}</body></html>", encoding="utf-8")
+    f"<style>{css}</style></head><body>{cover}{html}</body></html>", encoding="utf-8")
+
+import subprocess  # print to PDF with Edge (headless), no extra installs
+EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+pdf = V3 / "The Backtested Playbook.pdf"
+subprocess.run([EDGE, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={pdf}",
+                (V3 / "playbook.html").as_uri()], check=True, timeout=180)
+print("PDF:", pdf, pdf.stat().st_size // 1024, "KB")
 print(len(md.split()), "words;", html.count("<svg"), "diagrams inline")

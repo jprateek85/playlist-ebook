@@ -11,11 +11,14 @@ import yt_dlp
 from faster_whisper import WhisperModel
 
 OUT = Path(__file__).parent / "output"
-RULE = "Use only what the transcripts say; mark anything unclear as [unclear] instead of guessing."
+RULE = "Use only what the transcripts say; silently leave out numbers that are unclear instead of guessing."
+COACH = ("Write in a practical coaching style: second person, confident, encouraging, concrete, detailed. "
+         "Teach, do not critique. One short disclaimer at the front only; keep risks to a few short watch-outs.")
 PROMPTS = {
-    "Ebook / playbook": f"""Turn the attached ebook draft into a structured playbook.
-Per chapter: 1) a 3-line summary, 2) key rules/steps as a checklist, 3) examples, 4) mistakes to avoid.
-Then add: an executive summary, a glossary, and a one-page cheat sheet. {RULE}""",
+    "Ebook / playbook": f"""Turn the attached ebook draft into a detailed playbook. {COACH}
+Per chapter: the idea, setup checklist, numbered rules with explanations, a worked example, what the data showed,
+the sweet spot, 6-8 coaching notes, mistakes and how to fix them, and a 2-week practice drill.
+Then add: an executive summary, a which-strategy-when guide, daily routine, glossary and a one-page cheat sheet. {RULE}""",
     "Social media content": f"""From the attached transcripts, write social posts: 10 short X/Twitter posts, 3 LinkedIn posts,
 and 5 short-video scripts (hook, 3 points, call to action). Each must trace to a specific video. {RULE}""",
     "Strategy development": f"""From the attached transcripts, extract every trading strategy and rule: entry, exit, stop, sizing,

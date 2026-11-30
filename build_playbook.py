@@ -1,11 +1,12 @@
-"""Assemble playbook_v3 (front + 12 chapters + back) with diagrams into playbook.md and a self-contained playbook.html.
+"""Assemble playbook_source (front + 12 chapters + back) with diagrams into playbook.md and a self-contained playbook.html.
 Run: uv run python build_playbook.py"""
 import re
 from pathlib import Path
 
 import markdown
 
-V3 = Path(__file__).parent / "output" / "Backtested by Groww" / "playbook_v3"
+ROOT = Path(__file__).parent / "output" / "Backtested by Groww"
+V3 = ROOT / "playbook_source"
 DIAGRAMS = {  # chapter number -> (file, caption) shown just before "The rules"
     1: [("d01_strike_returns.svg", "Figure: how strike choice pays off as the Nifty move gets bigger")],
     2: [("d02_orb_paths.svg", "Figure: the three opening-range entries"),
@@ -54,7 +55,8 @@ css = ("body{font-family:Georgia,'Segoe UI',serif;max-width:820px;margin:2rem au
        "h1,h2,h3{font-family:'Segoe UI',Arial,sans-serif}h2{margin-top:3rem;border-bottom:2px solid #e5e7eb;padding-bottom:.3rem}"
        "table{border-collapse:collapse;margin:1rem 0;font-size:.92rem}td,th{border:1px solid #d1d5db;padding:.35rem .6rem;text-align:left}"
        "th{background:#f3f4f6}svg{max-width:100%;height:auto;display:block;margin:1rem auto}"
-       "@page{size:A4;margin:18mm 16mm}"
+       "@page{size:A4;margin:18mm 16mm;@bottom-center{content:counter(page);font:9pt Arial;color:#6b7280}}"
+       "@page:first{@bottom-center{content:none}}"
        ".cover{text-align:center;padding:60mm 0 30mm;page-break-after:always}.cover h1{font-size:2.8rem;margin-bottom:.5rem}"
        ".cover .sub{font-size:1.15rem;color:#374151}.cover .src{color:#6b7280;margin-top:3rem}"
        ".toc{page-break-after:always}.toc ul{list-style:none;padding-left:1rem}.toc>ul{padding-left:0}"
@@ -67,8 +69,12 @@ css = ("body{font-family:Georgia,'Segoe UI',serif;max-width:820px;margin:2rem au
 
 import subprocess  # print to PDF with Edge (headless), no extra installs
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-pdf = V3 / "The Backtested Playbook.pdf"
+pdf = ROOT / "The Backtested Playbook.pdf"
 subprocess.run([EDGE, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={pdf}",
                 (V3 / "playbook.html").as_uri()], check=True, timeout=180)
 print("PDF:", pdf, pdf.stat().st_size // 1024, "KB")
 print(len(md.split()), "words;", html.count("<svg"), "diagrams inline")
+
+import build_docx
+build_docx.build(ROOT / "The Backtested Playbook.docx")
+print("DOCX written")

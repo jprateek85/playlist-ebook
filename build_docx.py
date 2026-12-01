@@ -56,7 +56,15 @@ def page_number_footer(section):
     r.font.size, r.font.color.rgb = Pt(9), RGBColor(0x6B, 0x72, 0x80)
 
 
-def build(out: Path) -> None:
+def use(root: Path) -> None:
+    """Point the builder at another book folder (default: Backtested by Groww)."""
+    global ROOT, SRC, IMG
+    ROOT, SRC, IMG = root, root / "playbook_source", root / "playbook_source" / "diagrams_png"
+
+
+def build(out: Path, title: str = "The Backtested Playbook",
+          subtitle: str = "12 tested trading strategies for Nifty options and futures, with rules, worked examples, "
+                          "diagrams and practice drills") -> None:
     lines = (SRC / "playbook.md").read_text(encoding="utf-8").splitlines()
     doc = Document()
     sec = doc.sections[0]
@@ -69,10 +77,9 @@ def build(out: Path) -> None:
     heads = [ln[3:].strip() for ln in lines if ln.startswith("## ")]
     for _ in range(6):
         doc.add_paragraph()
-    t = doc.add_heading("The Backtested Playbook", 0)
+    t = doc.add_heading(title, 0)
     t.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    sub = doc.add_paragraph("12 tested trading strategies for Nifty options and futures, with rules, worked examples, "
-                            "diagrams and practice drills")
+    sub = doc.add_paragraph(subtitle)
     sub.alignment = WD_ALIGN_PARAGRAPH.CENTER
     doc.add_page_break()
     doc.add_heading("Contents", 1)

@@ -5,8 +5,27 @@ from pathlib import Path
 
 import markdown
 
-ROOT = Path(__file__).parent / "output" / "Backtested by Groww"
+import sys
+
+BOOK = sys.argv[1] if len(sys.argv) > 1 else "groww"
+BOOKS = {
+    "groww": dict(folder="Backtested by Groww", title="The Backtested Playbook", chapters=12,
+                  sub="12 tested trading strategies for Nifty options and futures, with rules, worked examples, diagrams and practice drills",
+                  src="Built from the Backtested by Groww series"),
+    "minervini": dict(folder="Mark Minervini", title="The Minervini Playbook", chapters=12,
+                      sub="Trading growth-stock breakouts the SEPA way: screen, setup, risk, sizing and selling, with rules, worked examples, diagrams and practice drills",
+                      src="Built from Mark Minervini's books and webinars (performance figures are self-reported)"),
+}
+CFG = BOOKS[BOOK]
+TITLE = CFG["title"]
+ROOT = Path(__file__).parent / "output" / CFG["folder"]
 V3 = ROOT / "playbook_source"
+DIAGRAMS_MINERVINI = {
+    2: [("d02_stage_cycle.svg", "Figure: the four stages; only buy Stage 2")],
+    4: [("d04_vcp.svg", "Figure: shrinking pullbacks with volume drying up, then a breakout")],
+    7: [("d07_exposure_ramp.svg", "Figure: build exposure only as trades work")],
+    8: [("d06_stop_ladder.svg", "Figure: the stop ladder from entry to trail")],
+}
 DIAGRAMS = {  # chapter number -> (file, caption) shown just before "The rules"
     1: [("d01_strike_returns.svg", "Figure: how strike choice pays off as the Nifty move gets bigger")],
     2: [("d02_orb_paths.svg", "Figure: the three opening-range entries"),
@@ -19,6 +38,10 @@ DIAGRAMS = {  # chapter number -> (file, caption) shown just before "The rules"
     10: [("d04_ema_stop_and_reverse.svg", "Figure: the stop-and-reverse idea (here with EMAs)")],
     11: [("d11_tail_put_hedge.svg", "Figure: how a small put allocation cushions a crash")],
 }
+
+
+if BOOK == "minervini":
+    DIAGRAMS = DIAGRAMS_MINERVINI
 
 
 def img(name: str, cap: str) -> str:
@@ -35,19 +58,17 @@ def chapter(n: int) -> str:
 
 
 front = (V3 / "front.md").read_text(encoding="utf-8")
-marker = "## Which strategy for which situation"
+marker = "## Which strategy for which situation"  # Minervini front.md already embeds its figure
 if "d00_which_strategy" not in front:
     front = front.replace(marker, marker + "\n\n" + img("d00_which_strategy.svg", "Figure: which strategy to open first"), 1)
 (V3 / "front.md").write_text(front, encoding="utf-8")
 
-md = front + "".join("\n\n" + chapter(n) for n in range(1, 13)) + "\n" + (V3 / "back.md").read_text(encoding="utf-8")
+md = front + "".join("\n\n" + chapter(n) for n in range(1, CFG["chapters"] + 1)) + "\n" + (V3 / "back.md").read_text(encoding="utf-8")
 (V3 / "playbook.md").write_text(md, encoding="utf-8")
 
-cover = ('<div class="cover"><h1>The Backtested Playbook</h1><p class="sub">12 tested trading strategies for Nifty options and futures, '
-         'with rules, worked examples, diagrams and practice drills</p><p class="src">Built from the Backtested by Groww series</p></div>'
-         )
+cover = (f'<div class="cover"><h1>{TITLE}</h1><p class="sub">{CFG["sub"]}</p><p class="src">{CFG["src"]}</p></div>')
 NL = chr(10)
-body = md.replace("# The Backtested Playbook", "**Contents**" + NL * 2 + "[TOC]" + NL, 1)
+body = md.replace(f"# {TITLE}", "**Contents**" + NL * 2 + "[TOC]" + NL, 1)
 html = markdown.markdown(body, extensions=["tables", "toc"], extension_configs={"toc": {"toc_depth": "2"}})
 html = re.sub(r'<img alt="[^"]*" src="diagrams/([^"]+)" ?/?>',
               lambda m: (V3 / "diagrams" / m.group(1)).read_text(encoding="utf-8"), html)
@@ -64,17 +85,18 @@ css = ("body{font-family:Georgia,'Segoe UI',serif;max-width:820px;margin:2rem au
        "table,svg,img{page-break-inside:avoid}p,li{orphans:3;widows:3}"
        "@media print{body{max-width:none;margin:0;padding:0;font-size:11pt}svg{max-height:95mm}}")
 (V3 / "playbook.html").write_text(
-    f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>The Backtested Playbook</title>'
+    f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{TITLE}</title>'
     f"<style>{css}</style></head><body>{cover}{html}</body></html>", encoding="utf-8")
 
 import subprocess  # print to PDF with Edge (headless), no extra installs
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-pdf = ROOT / "The Backtested Playbook.pdf"
+pdf = ROOT / f"{TITLE}.pdf"
 subprocess.run([EDGE, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={pdf}",
                 (V3 / "playbook.html").as_uri()], check=True, timeout=180)
 print("PDF:", pdf, pdf.stat().st_size // 1024, "KB")
 print(len(md.split()), "words;", html.count("<svg"), "diagrams inline")
 
 import build_docx
-build_docx.build(ROOT / "The Backtested Playbook.docx")
+build_docx.use(ROOT)
+build_docx.build(ROOT / f"{TITLE}.docx", TITLE, CFG["sub"])
 print("DOCX written")

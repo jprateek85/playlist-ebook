@@ -1,7 +1,9 @@
 [project]
 name = "playlist-ebook"
 version = "0.1.0"
-description = "Add your description here"
+description = "Turn video playlists into ebooks via local transcription"
+readme = "README.md"
+license = "MIT"
 authors = [
     { name = "jprateek85", email = "218975591+jprateek85@users.noreply.github.com" }
 ]
